@@ -1,0 +1,14 @@
+#!/bin/sh
+
+# $1 - алгоритм
+# $2 - имя входного файла
+# $3 - число потоков
+# $4 - начальная вершина
+# $5 - конечная вершина
+
+case $1 in
+    dijkstra) algo=Dijkstra;;
+    bellman_ford) algo=BellmanFord;;
+esac
+
+wine "/opt/fptl/fptl.exe" "$algo.fptl" -t -n $3 --input-tuple "(\"$2\" * $3 * $4 * $5)"
