@@ -1,14 +1,64 @@
 #!/bin/sh
 
-# $1 - алгоритм
-# $2 - имя входного файла
+# $1 - алгоритм: dijkstra | bellman_ford
+# $2 - имя входного файла с матрицей смежности (относительно текущего каталога)
 # $3 - число потоков
-# $4 - начальная вершина
-# $5 - конечная вершина
+# $4 - начальная вершина s
+# $5 - конечная вершина t
+#
+# Программа получает кортеж (файл * N * P * s * t), сама читает файл
+# (readFile) и заменяет запятые пробелами. Число вершин N вычисляется
+# здесь по количеству чисел в файле: их должно быть N^2.
 
-case $1 in
-    dijkstra) algo=Dijkstra;;
-    bellman_ford) algo=BellmanFord;;
+case "$1" in
+	dijkstra) algo=Dijkstra ;;
+	bellman_ford) algo=BellmanFord ;;
+	*)
+		echo "Неизвестный алгоритм: $1" >&2
+		exit 2
+		;;
 esac
 
-wine "/opt/fptl/fptl.exe" "$algo.fptl" -t -n $3 --input-tuple "(\"$2\" * $3 * $4 * $5)"
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 2
+
+# Число вершин N: количество чисел в файле должно быть полным квадратом.
+N=$(tr ',\r\n\t' '    ' < "$2" | awk '
+	{ n += NF }
+	END {
+		k = int(sqrt(n))
+		if (k < 1 || k * k != n) exit 1
+		print k
+	}
+') || {
+	echo "Файл $2 не является матрицей смежности" >&2
+	exit 2
+}
+
+# В песочнице wine не может писать кэш шрифтов в ~/.cache, и тогда
+# fontconfig при каждом запуске заново сканирует все шрифты (~8 с на
+# запуск вместо ~2 с). Указываем записываемый каталог кэша.
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
+if [ ! -w "$CACHE" ]; then
+	CACHE="$HOME/.wine/fontconfig-cache"
+fi
+if mkdir -p "$CACHE" 2>/dev/null; then
+	XDG_CACHE_HOME="$CACHE"
+	export XDG_CACHE_HOME
+fi
+
+# По умолчанию wineserver завершается сразу после вызова, и следующий
+# запуск снова тратит ~2 с на его старт. Persistent-сервер (5 минут
+# бездействия) убирает эту задержку: остаётся ~0,4 с на старт процесса.
+wineserver -p 300 >/dev/null 2>&1 || true
+
+# Вывод wine пишем во временный файл: иначе persistent-сервер и его
+# дочерние процессы держат pipe вызывающего, и subprocess.run с
+# capture_output=True не получает EOF.
+OUT=$(mktemp "$HOME/.wine/fptl-out.XXXXXX" 2>/dev/null) ||
+	OUT="$HOME/.wine/fptl-out.$$"
+wine /opt/fptl/fptl.exe -s "$DIR/$algo.fptl" -t -n "$3" \
+	--input-tuple "(\"$2\" * $N * $3 * $4 * $5)" >"$OUT" 2>/dev/null
+status=$?
+cat "$OUT"
+rm -f "$OUT"
+exit $status

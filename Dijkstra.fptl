@@ -1,279 +1,200 @@
-// Кратчайшие пути между всеми парами вершин: алгоритм Дейкстры,
-// запущенный из каждой вершины (вариант O(N^2) на массивах).
+// Кратчайший путь между заданной парой вершин: алгоритм Дейкстры.
 //
-// Формат входного файла (целые числа через пробелы/переводы строк):
-//   N
-//   w11 w12 ... w1N
-//   ...
-//   wN1 wN2 ... wNN
-// wij - вес дуги i->j; 0 вне диагонали = дуги нет; диагональ игнорируется.
-// Для Дейкстры все веса должны быть неотрицательными.
+// Входной кортеж: (файл * N * P * s * t), где N - число вершин,
+// P - число блоков (равно числу потоков), s - начальная, t - конечная
+// вершины. В файле - матрица смежности N x N, числа разделены запятыми
+// и/или пробелами.
+// 0 вне диагонали означает отсутствие ребра; диагональ игнорируется.
+// Граф считается неориентированным, но алгоритм работает и для
+// ориентированного: читается строка u матрицы.
 //
-// Результат: матрица N x N расстояний; 0 - если j недостижима из i.
-// Внутри программы "нет пути" кодируется большим числом Inf.
-//
-// Распараллеливание - так же, как во FloydWarshall.fptl: вершины-источники
-// делятся на P блоков (P - второй аргумент командной строки) (рекурсивно пополам); блоки выполняются параллельно,
-// внутри блока источники обрабатываются последовательно. Каждый блок пишет
-// свои строки результата прямо в общую матрицу R (разные блоки - разные строки).
+// Результат - длина кратчайшего пути s -> t (одна строка вывода).
 
-
-Scheme DijkstraAPSP
+Scheme DijkstraPath
 {
-	// чтение файла -> (W * N) -> решение
-	// аргументы командной строки: [1] = имя файла с графом, [2] = P - число блоков
-	// (ставить равным числу потоков интерпретатора; P = 1 - последовательный расчёт).
-	// При ошибке чтения вместо текста подставляется false (как в Parallel_QuickSort.fptl).
-	// после "." кортеж: [1]=P [2]=текст файла
-	@ = ([2].toInt * [1].readFile.(id -> id, false)).
-		([2] -> ([2].Parse * [1]).Solve, "File not found!\n".print);
+	// (файл * N * P * s * t) -> (N * s * t * P * Text) -> W -> расстояние
+	@ = ([1] * [2] * [4] * [5] * [3] * NormText).ReadAll.Solve.print;
 
-	// (text) -> (W * N)
-	Parse = ([1] * "-?[0-9]+").getToken.([1].toInt * [2]).
-			((([1] * ([1] * 0).arrayCreate).arrayCreate * [1] * 0 * [2]).ReadMatr * [1]);
+	// текст файла; запятые заменяются пробелами
+	NormText = ([1].readFile * "," * " ").replace;
 
-	// (W * N * P) -> матрица расстояний (без вывода, чтобы не учитывать I/O во времени).
-	// Чтобы снова печатать результат: (([1] * [2] * 0).AllDijkstra * [2] * 0).MatrToText.print
-	Solve = ([1] * [2] * 0).MatrHasNeg -> "Error: Dijkstra's algorithm requires non-negative weights\n".print,
-			([1] * [2] * 0 * [3]).AllDijkstra;
+	// (File * N * s * t * P * Text) -> (N * s * t * P * W)
+	ReadAll = ([2] * [3] * [4] * [5] *
+		(((([2] * [2]).mul * 0).arrayCreate) * 0 * ([2] * [2]).mul * [6]).FillW);
 
-	// "бесконечность"
-	Fun Inf
+	// (A * I * Count * Text) -> W: последовательно читает Count чисел
+	Fun FillW
 	{
-		@ = 1000000000;
-	}
-
-
-	// ---------------- чтение графа ----------------
-
-	// (w * i * j) -> вес во внутреннем представлении
-	Fun ToWeight
-	{
-		W = [1];
+		A = [1];
 		I = [2];
-		J = [3];
-
-		@ = (I * J).equal -> 0,
-			(W * 0).equal -> Inf,
-			W;
-	}
-
-	// (Row * N * I * J * Text) -> (Row * Rest): читает строку I матрицы
-	Fun ReadRow
-	{
-		Row = [1];
-		N = [2];
-		I = [3];
-		J = [4];
-		Text = [5];
-
-		@ = (J * N).equal -> Row * Text,
-			((Text * "-?[0-9]+").getToken.(id -> [1] * [2], "0" * "") * Row * N * I * J).
-				(([3] * [6] * ([1].toInt * [5] * [6]).ToWeight).arraySet * [4] * [5] * ([6] * 1).add * [2]).ReadRow;
-	}
-
-	// (M * N * I * Text) -> M: заполняет строки I..N-1 (каждая строка - новый массив)
-	Fun ReadMatr
-	{
-		M = [1];
-		N = [2];
-		I = [3];
+		Count = [3];
 		Text = [4];
 
-		@ = (I * N).equal -> M,
-			(((N * 0).arrayCreate * N * I * 0 * Text).ReadRow * M * N * I).
-				(([3] * [5] * [1]).arraySet * [4] * ([5] * 1).add * [2]).ReadMatr;
-	}
-
-	// ---------------- проверка весов ----------------
-
-	// (Row * N * J) -> true, если в строке есть отрицательный вес
-	Fun RowHasNeg
-	{
-		Row = [1];
-		N = [2];
-		J = [3];
-
-		@ = (J * N).equal -> false,
-			((Row * J).arrayGet * 0).less -> true,
-			(Row * N * (J * 1).add).RowHasNeg;
-	}
-
-	// (M * N * I) -> true, если в матрице есть отрицательный вес
-	Fun MatrHasNeg
-	{
-		M = [1];
-		N = [2];
-		I = [3];
-
-		@ = (I * N).equal -> false,
-			((M * I).arrayGet * N * 0).RowHasNeg -> true,
-			(M * N * (I * 1).add).MatrHasNeg;
+		@ = (I * Count).equal -> A,
+			([1] * [2] * [3] * ([4] * "-?[0-9]+").getToken).
+				(([1] * [2] * [4].toInt).arraySet *
+				 ([2] * 1).add * [3] * [5]).FillW;
 	}
 
 	// ---------------- алгоритм Дейкстры ----------------
 
-	// (Dist * Used * N * V * B * BD) -> B
-	// индекс непосещённой вершины с минимальным конечным Dist, либо N, если таких нет
-	Fun MinVertex
+	// (N * S * T * P * W) -> Dist[T]
+	Solve = ([1] * [2] * [3] * [4] * [5] *
+			(((([1] * 1000000000).arrayCreate) * [2] * 0).arraySet) *
+			(([1] * 0).arrayCreate) * 0).DijkstraLoop;
+
+	// (N * S * T * P * W * Dist * Used * Step) -> Dist[T]
+	Fun DijkstraLoop
+	{
+		N = [1];
+		S = [2];
+		T = [3];
+		P = [4];
+		W = [5];
+		Dist = [6];
+		Used = [7];
+		Step = [8];
+
+		// ближайшая непосещённая вершина: (U * DU)
+		Arg = ([6] * [7] * 0 * [1] * [4]).ArgMin;
+
+		// после "." кортеж:
+		// [1..8] - состояние, [9] = U, [10] = DU
+		@ = ([1] * [2] * [3] * [4] * [5] * [6] * [7] * [8] * Arg).(
+			([10] * 1000000000).gequal -> 1000000000,
+			([9] * [3]).equal -> [10],
+			([1] * [2] * [3] * [4] * [5] *
+				([5] * [1] * [6] * [9] * [10] * 0 * [1] * [4]).RelaxAll *
+				([7] * [9] * 1).arraySet *
+				([8] * 1).add).DijkstraLoop);
+	}
+
+	// (Dist * Used * Lo * Hi * P) -> (U * DU)
+	// параллельный поиск минимума на отрезке [Lo,Hi)
+	Fun ArgMin
 	{
 		Dist = [1];
 		Used = [2];
-		N = [3];
-		V = [4];
+		Lo = [3];
+		Hi = [4];
+		P = [5];
+
+		Len = ([4] * [3]).sub;
+		Mid = (([3] * [4]).add * 2).div;
+		LP = ([5] * 2).div;
+		RP = ([5] * LP).sub;
+
+		Seq = ([1] * [2] * [3] * [4] * [4] * 1000000000).ArgMinSeq;
+
+		@ = (Len * 1).lequal -> Seq,
+			([5] * 1).lequal -> Seq,
+			(([1] * [2] * [3] * Mid * LP).ArgMin *
+			 ([1] * [2] * Mid * [4] * RP).ArgMin).ArgMinCombine;
+	}
+
+	// (Dist * Used * V * Hi * BestIdx * BestVal) -> (BestIdx * BestVal)
+	Fun ArgMinSeq
+	{
+		Dist = [1];
+		Used = [2];
+		V = [3];
+		Hi = [4];
 		B = [5];
 		BD = [6];
 
-		Dv = (Dist * V).arrayGet;
-		Next = (Dist * Used * N * (V * 1).add * B * BD).MinVertex;
+		Dv = ([1] * [3]).arrayGet;
+		UsedV = ([2] * [3]).arrayGet;
+		Next = ([1] * [2] * ([3] * 1).add * [4] * [5] * [6]).ArgMinSeq;
 
-		@ = (V * N).equal -> B,
-			((Used * V).arrayGet * 0).nequal -> Next,
-			(Dv * BD).less -> (Dist * Used * N * (V * 1).add * V * Dv).MinVertex,
+		@ = ([3] * [4]).equal -> ([5] * [6]),
+			(UsedV * 0).nequal -> Next,
+			(Dv * [6]).less -> ([1] * [2] * ([3] * 1).add * [4] * [3] * Dv).ArgMinSeq,
 			Next;
 	}
 
-	// (W * N * U * Du * Dist * V) -> Dist: релаксация всех дуг, выходящих из U
-	Fun Relax
+	// (I1 * D1 * I2 * D2) -> (I * D): меньший из двух минимумов
+	Fun ArgMinCombine
 	{
-		W = [1];
-		N = [2];
-		U = [3];
-		Du = [4];
-		Dist = [5];
-		V = [6];
+		I1 = [1];
+		D1 = [2];
+		I2 = [3];
+		D2 = [4];
 
-		Wuv = ((W * U).arrayGet * V).arrayGet;
-		Next = (W * N * U * Du * Dist * (V * 1).add).Relax;
-
-		@ = (V * N).equal -> Dist,
-			(Wuv * Inf).gequal -> Next,
-			((Du * Wuv).add * (Dist * V).arrayGet).less ->
-				(W * N * U * Du * (Dist * V * (Du * Wuv).add).arraySet * (V * 1).add).Relax,
-			Next;
+		@ = (D2 * D1).less -> ([3] * [4]), ([1] * [2]);
 	}
 
-	// (W * N * Dist * Used * Step) -> Dist: основной цикл Дейкстры
-	Fun DijkstraLoop
+	// (W * N * Dist * U * DU * Lo * Hi * P) -> новый Dist
+	// параллельная релаксация всех дуг, выходящих из U; отрезок [Lo,Hi)
+	// делится на P блоков, блоки возвращают свои части массива,
+	// части склеиваются arrayCat
+	Fun RelaxAll
 	{
 		W = [1];
 		N = [2];
 		Dist = [3];
-		Used = [4];
-		Step = [5];
+		U = [4];
+		DU = [5];
+		Lo = [6];
+		Hi = [7];
+		P = [8];
 
-		U = (Dist * Used * N * 0 * N * Inf).MinVertex;
+		Len = ([7] * [6]).sub;
+		Mid = (([6] * [7]).add * 2).div;
+		LP = ([8] * 2).div;
+		RP = ([8] * LP).sub;
+		Seq = ([1] * [2] * [3] * [4] * [5] * [6] * [7]).RelaxSeq;
 
-		// после "." кортеж: [1]=W [2]=N [3]=Dist [4]=Used [5]=Step [6]=U
-		@ = (Step * N).equal -> Dist,
-			(W * N * Dist * Used * Step * U).
-				(([6] * [2]).equal -> [3],
-				 ([1] * [2] *
-				  ([1] * [2] * [6] * ([3] * [6]).arrayGet * [3] * 0).Relax *
-				  ([4] * [6] * 1).arraySet *
-				  ([5] * 1).add).DijkstraLoop);
+		@ = (Len * 1).lequal -> Seq,
+			([8] * 1).lequal -> Seq,
+			(([1] * [2] * [3] * [4] * [5] * [6] * Mid * LP).RelaxAll *
+			 ([1] * [2] * [3] * [4] * [5] * Mid * [7] * RP).RelaxAll).arrayCat;
 	}
 
-	// (W * N * S) -> строка расстояний от вершины S
-	Fun Dijkstra
+	// (W * N * Dist * U * DU * Lo * Hi) -> массив длиной Hi-Lo
+	Fun RelaxSeq
 	{
 		W = [1];
 		N = [2];
-		S = [3];
+		Dist = [3];
+		U = [4];
+		DU = [5];
+		Lo = [6];
+		Hi = [7];
 
-		@ = (W * N * ((N * Inf).arrayCreate * S * 0).arraySet * (N * 0).arrayCreate * 0).DijkstraLoop;
+		Len = ([7] * [6]).sub;
+
+		@ = ((Len * 0).arrayCreate * 0 * [1] * [2] * [3] * [4] * [5] * [6] * [7]).
+			RelaxFill;
 	}
 
-	// (W * N * S * P) -> матрица расстояний (строки S..N-1).
-	// Матрица результата R создаётся один раз и передаётся блокам по ссылке.
-	Fun AllDijkstra
+	// (A * I * W * N * Dist * U * DU * V * Hi) -> A
+	// I - индекс внутри блока, V - индекс вершины в матрице
+	Fun RelaxFill
 	{
-		W = [1];
-		N = [2];
-		S = [3];
-		P = [4];
+		A = [1];
+		I = [2];
+		W = [3];
+		N = [4];
+		Dist = [5];
+		U = [6];
+		DU = [7];
+		V = [8];
+		Hi = [9];
 
-		@ = (W * N * (N * (N * 0).arrayCreate).arrayCreate * S * P).RunBlocks;
-	}
+		Wuv = ([3] * (([6] * [4]).mul * [8]).add).arrayGet;
+		Dv = ([5] * [8]).arrayGet;
+		Cand = ([7] * Wuv).add;
 
-	// (W * N * R * S * P) -> R
-	// После "." кортеж: [1]=число обработанных источников [2]=R;
-	// "." дожидается завершения всех блоков, и только потом возвращается R.
-	Fun RunBlocks
-	{
-		W = [1];
-		N = [2];
-		R = [3];
-		S = [4];
-		P = [5];
+		Val = (Wuv * 0).equal -> Dv,
+			(Cand * Dv).less -> Cand,
+			Dv;
 
-		@ = ((W * N * R * S * N * P).SrcBlock * R).[2];
-	}
-
-	// (W * N * R * Lo * Hi * P) -> число обработанных источников
-	// источники Lo..Hi-1 делятся на P блоков; при P > 1 оба операнда "*"
-	// рекурсивны - половины считаются параллельно
-	Fun SrcBlock
-	{
-		W = [1];
-		N = [2];
-		R = [3];
-		Lo = [4];
-		Hi = [5];
-		P = [6];
-
-		Mid = ((Lo * Hi).add * 2).div;
-		LP = (P * 2).div;
-		RP = (P * LP).sub;
-
-		@ = (P * 1).greater ->
-				((W * N * R * Lo * Mid * LP).SrcBlock * (W * N * R * Mid * Hi * RP).SrcBlock).add,
-			(W * N * R * Lo * Hi * 0).SrcSeq;
-	}
-
-	// (W * N * R * S * Hi * Cnt) -> Cnt + (Hi - S)
-	// последовательно считает строки S..Hi-1 и записывает их в R
-	// (в кортеже перед "." рекурсивен только один элемент - новых задач нет)
-	Fun SrcSeq
-	{
-		W = [1];
-		N = [2];
-		R = [3];
-		S = [4];
-		Hi = [5];
-		Cnt = [6];
-
-		@ = (S * Hi).equal -> Cnt,
-			(W * N * R * S * Hi * Cnt * (R * S * (W * N * S).Dijkstra).arraySet).
-				([1] * [2] * [3] * ([4] * 1).add * [5] * ([6] * 1).add).SrcSeq;
-	}
-
-	// ---------------- вывод ----------------
-
-	// (Row * N * J) -> строка текста; Inf печатается как 0
-	Fun RowToText
-	{
-		Row = [1];
-		N = [2];
-		J = [3];
-
-		Cell = ((Row * J).arrayGet * Inf).gequal -> "0", (Row * J).arrayGet.toString;
-
-		@ = ((J * 1).add * N).equal -> (Cell * "\n").cat,
-			(Cell * " " * (Row * N * (J * 1).add).RowToText).cat;
-	}
-
-	// (M * N * I) -> текст матрицы начиная со строки I
-	Fun MatrToText
-	{
-		M = [1];
-		N = [2];
-		I = [3];
-
-		@ = (I * N).equal -> "",
-			(((M * I).arrayGet * N * 0).RowToText * (M * N * (I * 1).add).MatrToText).cat;
+		@ = ([8] * [9]).equal -> [1],
+			(([1] * [2] * Val).arraySet *
+			 ([2] * 1).add * [3] * [4] * [5] * [6] * [7] *
+			 ([8] * 1).add * [9]).RelaxFill;
 	}
 }
 
 Application
-%DijkstraAPSP
+% DijkstraPath
