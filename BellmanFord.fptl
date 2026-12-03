@@ -2,186 +2,350 @@
 //
 // Входной кортеж: (файл * N * P * s * t), где N - число вершин,
 // P - число блоков (равно числу потоков), s - начальная, t - конечная
-// вершины. В файле - матрица смежности N x N, числа разделены запятыми
-// и/или пробелами.
+// вершины. N, P, s, t интерпретатор 2021 передаёт строками, поэтому
+// в начале они преобразуются toInt. В файле - матрица смежности N x N,
+// числа разделены пробельными символами.
 // 0 вне диагонали означает отсутствие ребра; диагональ игнорируется.
 //
-// Результат - длина кратчайшего пути s -> t (одна строка вывода).
+// Матрица один раз превращается в список входящих рёбер:
+//   Head[v]  - номер первого входящего ребра вершины v (-1, если рёбер нет);
+//   Next[e]  - следующее ребро в списке;
+//   Pred[e]  - начало ребра;
+//   Weight[e]- вес ребра.
+// Один проход релаксации просматривает только рёбра, а не все N^2 пар,
+// поэтому сложность O(N * E), а не O(N^3); память O(N + E).
+//
+// Результат - длина кратчайшего пути s -> t и время только проходов
+// Беллмана-Форда (без чтения матрицы и без построения списка рёбер).
 
 Scheme BellmanFordPath
 {
-	// (файл * N * P * s * t) -> (N * s * t * P * Text) -> W -> расстояние
-	@ = ([1] * [2] * [4] * [5] * [3] * NormText).ReadAll.Solve.print;
+	// (файл * N * P * s * t) -> расстояние и время
+	@ = ([1] * [2].toInt * [4].toInt * [5].toInt * [3].toInt).
+		ReadAll.SolveTimed;
 
-	// текст файла; запятые заменяются пробелами
-	NormText = ([1].readFile * "," * " ").replace;
-
-	// (File * N * s * t * P * Text) -> (N * s * t * P * W)
+	// (File * N * s * t * P) -> (N * s * t * P * W)
+	// openFile читает числа из файла сразу в целочисленный массив.
 	ReadAll = ([2] * [3] * [4] * [5] *
-		(((([2] * [2]).mul * 0).arrayCreate) * [2] * 0 * [6]).FillMatr);
+		([1] * (([2] * [2]).mul * 0).arrayCreate).openFile);
 
-	// (A * I * Count * Text) -> W
-	// (A * N * I * Text) -> A: заполняет строки I..N-1 матрицы.
-	// Рекурсия вложенная (сначала по строкам, затем по столбцам):
-	// в стеке остаётся O(N) промежуточных строк текста, а не O(N^2),
-	// поэтому память не растёт как N^4.
-	Fun FillMatr
+	// (N * S * T * P * W) -> печать расстояния и времени
+	// BuildEdges выполняется до Stamp, поэтому его время не входит
+	// в измеряемый интервал.
+	SolveTimed = ([1] * [2] * [3] * [4] *
+			([5] * [1]).BuildEdges).Stamp.StartTimed;
+
+	// (N*S*T*P*Head*Next*Pred*Weight*EC) ->
+	// (N*S*T*P*Head*Next*Pred*Weight*EC*Start)
+	Fun Stamp
 	{
-		A = [1];
-		N = [2];
-		I = [3];
-		Text = [4];
-
-		@ = (I * N).equal -> A,
-			([1] * [2] * [3] * 0 * [4]).FillRow.
-				([1] * [2] * ([3] * 1).add * [4]).FillMatr;
+		@ = ([1] * [2] * [3] * [4] * [5] * [6] * [7] * [8] * [9] *
+			getCurrentTime.toInt);
 	}
 
-	// (A * N * I * J * Text) -> (A * N * I * Text): строка I матрицы
-	Fun FillRow
+	// (N*S*T*P*Head*Next*Pred*Weight*EC*Start) -> печать
+	Fun StartTimed
 	{
-		A = [1];
+		N = [1];
+		S = [2];
+		T = [3];
+		P = [4];
+		Head = [5];
+		Next = [6];
+		Pred = [7];
+		Weight = [8];
+		EC = [9];
+		StartedAt = [10];
+
+		@ = (([1] * [2] * [3] * [4] * [5] * [6] * [7] * [8] * [9]).
+			Start * [10]).StopAfter;
+	}
+
+	// (Dist * Start) -> печать
+	Fun StopAfter
+	{
+		Dist = [1];
+		Elapsed = (getCurrentTime.toInt * [2]).sub;
+
+		@ = (Dist.printLine * "Algorithm time: ".rawPrint * Elapsed.printLine);
+	}
+
+	// (N*S*T*P*Head*Next*Pred*Weight*EC) -> расстояние
+	// EC - число рёбер; Head[v] - первое входящее ребро вершины v.
+	Fun Start
+	{
+		N = [1];
+		S = [2];
+		T = [3];
+		P = [4];
+		Head = [5];
+		Next = [6];
+		Pred = [7];
+		Weight = [8];
+		EC = [9];
+
+		@ = ([1] * [2] * [3] * [4] * [5] * [6] * [7] * [8] * [9] *
+			(((([1] * 1000000000).arrayCreate) * [2] * 0).arraySet) * 0).
+			BFLoop;
+	}
+
+	// (W * N) -> (Head * Next * Pred * Weight * EC)
+	Fun BuildEdges
+	{
+		@ = ([1] * [2] * 0 * 0).CountRows.
+			([1] * [2] * 0 *
+			 ([2] * -1).arrayCreate *
+			 ([3] * -1).arrayCreate *
+			 ([3] * 0).arrayCreate *
+			 ([3] * 0).arrayCreate * 0).FillRows;
+	}
+
+	// (W*N*I*Cnt) -> (W*N*EC)
+	Fun CountRows
+	{
+		W = [1];
+		N = [2];
+		I = [3];
+		Cnt = [4];
+
+		@ = (I * N).equal -> (W * N * Cnt),
+			(W * N * I * 0 * Cnt).CountCols.
+				([1] * [2] * ([3] * 1).add * [4]).CountRows;
+	}
+
+	// (W*N*I*J*Cnt) -> (W*N*I*Cnt)
+	Fun CountCols
+	{
+		W = [1];
 		N = [2];
 		I = [3];
 		J = [4];
-		Text = [5];
+		Cnt = [5];
 
-		@ = (J * N).equal -> ([1] * [2] * [3] * [5]),
-			([1] * [2] * [3] * [4] * ([5] * "-?[0-9]+").getToken).
-				(([1] * (([3] * [2]).mul * [4]).add * [5].toInt).arraySet *
-				 [2] * [3] * ([4] * 1).add * [6]).FillRow;
+		Val = ([1] * (([3] * [2]).mul * [4]).add).arrayGet;
+
+		@ = (J * N).equal -> (W * N * I * Cnt),
+			(I * J).equal -> (W * N * I * ([4] * 1).add * Cnt).CountCols,
+			(Val * 0).equal -> (W * N * I * ([4] * 1).add * Cnt).CountCols,
+			(W * N * I * ([4] * 1).add * ([5] * 1).add).CountCols;
 	}
 
-	// ---------------- алгоритм Беллмана-Форда ----------------
+	// (W*N*I*Head*Next*Pred*Weight*Pos) -> (Head*Next*Pred*Weight*EC)
+	Fun FillRows
+	{
+		W = [1];
+		N = [2];
+		I = [3];
+		Head = [4];
+		Next = [5];
+		Pred = [6];
+		Weight = [7];
+		Pos = [8];
 
-	// (N * S * T * P * W) -> Dist[T]
-	Solve = ([1] * [2] * [3] * [4] * [5] *
-			(((([1] * 1000000000).arrayCreate) * [2] * 0).arraySet) * 0).
-		BFLoop;
+		@ = (I * N).equal -> (Head * Next * Pred * Weight * Pos),
+			(W * N * I * 0 * Head * Next * Pred * Weight * Pos).FillCols.
+				([1] * [2] * ([3] * 1).add * [4] * [5] * [6] * [7] * [8]).
+				FillRows;
+	}
 
-	// (N * S * T * P * W * Dist * Pass) -> Dist[T]
-	// массив Dist на каждом проходе вычисляется заново (двойная буферизация),
-	// поэтому все вершины можно релаксировать параллельно без гонок
+	// (W*N*I*J*Head*Next*Pred*Weight*Pos) ->
+	// (W*N*I*Head*Next*Pred*Weight*Pos)
+	Fun FillCols
+	{
+		W = [1];
+		N = [2];
+		I = [3];
+		J = [4];
+		Head = [5];
+		Next = [6];
+		Pred = [7];
+		Weight = [8];
+		Pos = [9];
+
+		Val = ([1] * (([3] * [2]).mul * [4]).add).arrayGet;
+
+		@ = (J * N).equal -> (W * N * I * Head * Next * Pred * Weight * Pos),
+			(I * J).equal -> (W * N * I * ([4] * 1).add *
+				Head * Next * Pred * Weight * Pos).FillCols,
+			(Val * 0).equal -> (W * N * I * ([4] * 1).add *
+				Head * Next * Pred * Weight * Pos).FillCols,
+			(W * N * I * J * Head * Next * Pred * Weight * Pos).
+				FillNext.FillHead.FillPred.FillWeight.
+				([1] * [2] * [3] * ([4] * 1).add *
+				 [5] * [6] * [7] * [8] * ([9] * 1).add).FillCols;
+	}
+
+	// Обновления разнесены по функциям: Head[J] читается в FillNext
+	// до того, как FillHead запишет в Head[J] новое значение.
+	Fun FillNext
+	{
+		W = [1]; N = [2]; I = [3]; J = [4]; Head = [5];
+		Next = [6]; Pred = [7]; Weight = [8]; Pos = [9];
+		@ = (W * N * I * J * Head *
+			(Next * Pos * (Head * J).arrayGet).arraySet *
+			Pred * Weight * Pos);
+	}
+
+	Fun FillHead
+	{
+		W = [1]; N = [2]; I = [3]; J = [4]; Head = [5];
+		Next = [6]; Pred = [7]; Weight = [8]; Pos = [9];
+		@ = (W * N * I * J * (Head * J * Pos).arraySet *
+			Next * Pred * Weight * Pos);
+	}
+
+	Fun FillPred
+	{
+		W = [1]; N = [2]; I = [3]; J = [4]; Head = [5];
+		Next = [6]; Pred = [7]; Weight = [8]; Pos = [9];
+		@ = (W * N * I * J * Head * Next *
+			(Pred * Pos * I).arraySet * Weight * Pos);
+	}
+
+	Fun FillWeight
+	{
+		W = [1]; N = [2]; I = [3]; J = [4]; Head = [5];
+		Next = [6]; Pred = [7]; Weight = [8]; Pos = [9];
+		Val = ([1] * (([3] * [2]).mul * [4]).add).arrayGet;
+		@ = (W * N * I * J * Head * Next * Pred *
+			(Weight * Pos * Val).arraySet * Pos);
+	}
+
+	// (N*S*T*P*Head*Next*Pred*Weight*EC*Dist*Pass) -> расстояние
+	// Один вызов BFPass - один проход релаксации; проходы повторяются,
+	// пока расстояния меняются (не более N-1 раза).
 	Fun BFLoop
 	{
 		N = [1];
 		S = [2];
 		T = [3];
 		P = [4];
-		W = [5];
-		Dist = [6];
-		Pass = [7];
+		Head = [5];
+		Next = [6];
+		Pred = [7];
+		Weight = [8];
+		EC = [9];
+		Dist = [10];
+		Pass = [11];
 
-		// (Next * Changes)
-		R = ([5] * [1] * [6] * 0 * [1] * [4]).BFPass;
+		R = ([5] * [6] * [7] * [8] * [9] * [10] * 0 * [1] * [4]).BFPass;
 
-		// после "." кортеж:
-		// [1..7] - состояние, [8] = Next, [9] = Changes
-		@ = ([1] * [2] * [3] * [4] * [5] * [6] * [7] * R).(
-			([7] * ([1] * 1).sub).gequal -> ([8] * [3]).arrayGet,
-			([9] * 0).equal -> ([8] * [3]).arrayGet,
-			([1] * [2] * [3] * [4] * [5] * [8] * ([7] * 1).add).BFLoop);
+		@ = ([1] * [2] * [3] * [4] * [5] * [6] * [7] * [8] * [9] *
+			 [10] * [11] * R).(
+			([11] * ([1] * 1).sub).gequal -> ([10] * [3]).arrayGet,
+			([13] * 0).equal -> ([10] * [3]).arrayGet,
+			([1] * [2] * [3] * [4] * [5] * [6] * [7] * [8] * [9] *
+				[12] * ([11] * 1).add).BFLoop);
 	}
 
-	// (W * N * Dist * Lo * Hi * P) -> (Chunk * Changes)
-	// параллельный проход по отрезку вершин [Lo,Hi); каждый блок
-	// возвращает свой кусок нового массива и число изменений
+	// (Head*Next*Pred*Weight*EC*Dist*Lo*Hi*P) -> (Chunk * Changes)
 	Fun BFPass
 	{
-		W = [1];
-		N = [2];
-		Dist = [3];
-		Lo = [4];
-		Hi = [5];
-		P = [6];
+		Head = [1];
+		Next = [2];
+		Pred = [3];
+		Weight = [4];
+		EC = [5];
+		Dist = [6];
+		Lo = [7];
+		Hi = [8];
+		P = [9];
 
-		Len = ([5] * [4]).sub;
-		Mid = (([4] * [5]).add * 2).div;
-		LP = ([6] * 2).div;
-		RP = ([6] * LP).sub;
-		Seq = ([1] * [2] * [3] * [4] * [5]).BFSeq;
+		Len = ([8] * [7]).sub;
+		Mid = (([7] * [8]).add * 2).div;
+		LP = ([9] * 2).div;
+		RP = ([9] * LP).sub;
+		Seq = ([1] * [2] * [3] * [4] * [5] * [6] * [7] * [8]).BFSeq;
 
 		@ = (Len * 1).lequal -> Seq,
-			([6] * 1).lequal -> Seq,
-			(([1] * [2] * [3] * [4] * Mid * LP).BFPass *
-			 ([1] * [2] * [3] * Mid * [5] * RP).BFPass).
+			([9] * 1).lequal -> Seq,
+			(([1] * [2] * [3] * [4] * [5] * [6] * [7] * Mid * LP).BFPass *
+			 ([1] * [2] * [3] * [4] * [5] * [6] * Mid * [8] * RP).BFPass).
 				(([1] * [3]).arrayCat * ([2] * [4]).add);
 	}
 
-	// (W * N * Dist * Lo * Hi) -> (Chunk * Changes)
+	// (Head*Next*Pred*Weight*EC*Dist*Lo*Hi) -> (Chunk * Changes)
 	Fun BFSeq
 	{
-		W = [1];
-		N = [2];
-		Dist = [3];
-		Lo = [4];
-		Hi = [5];
+		Head = [1];
+		Next = [2];
+		Pred = [3];
+		Weight = [4];
+		EC = [5];
+		Dist = [6];
+		Lo = [7];
+		Hi = [8];
 
-		Len = ([5] * [4]).sub;
+		Len = ([8] * [7]).sub;
 
-		@ = ((Len * 0).arrayCreate * 0 * [1] * [2] * [3] * [4] * [5] * 0).
-			BFFill;
+		@ = (((([8] * [7]).sub * 0).arrayCreate) * 0 *
+			[1] * [2] * [3] * [4] * [5] * [6] * [7] * [8] * 0).BFFill;
 	}
 
-	// (A * I * W * N * Dist * V * Hi * Cnt) -> (A * Cnt)
-	// A - кусок нового массива, I - индекс в нём, V - индекс вершины
+	// (A*I*Head*Next*Pred*Weight*EC*Dist*V*Hi*Cnt) -> (A * Cnt)
 	Fun BFFill
 	{
 		A = [1];
 		I = [2];
-		W = [3];
-		N = [4];
-		Dist = [5];
-		V = [6];
-		Hi = [7];
-		Cnt = [8];
+		Head = [3];
+		Next = [4];
+		Pred = [5];
+		Weight = [6];
+		EC = [7];
+		Dist = [8];
+		V = [9];
+		Hi = [10];
+		Cnt = [11];
 
-		M = ([3] * [4] * [5] * [6]).VertexMin;
-		Dv = ([5] * [6]).arrayGet;
+		M = ([3] * [4] * [5] * [6] * [7] * [8] * [9]).VertexMin;
+		Dv = ([8] * [9]).arrayGet;
 		Inc = (M * Dv).less -> 1, 0;
 
-		@ = ([6] * [7]).equal -> ([1] * [8]),
+		@ = ([9] * [10]).equal -> ([1] * [11]),
 			(([1] * [2] * M).arraySet * ([2] * 1).add * [3] * [4] * [5] *
-				([6] * 1).add * [7] * ([8] * Inc).add).BFFill;
+				[6] * [7] * [8] * ([9] * 1).add * [10] *
+				([11] * Inc).add).BFFill;
 	}
 
-	// (W * N * Dist * V) -> новое расстояние до V
+	// (Head*Next*Pred*Weight*EC*Dist*V) -> минимум
+	// Просматривается только список входящих рёбер вершины V,
+	// а не все N возможных предшественников.
 	Fun VertexMin
 	{
-		W = [1];
-		N = [2];
-		Dist = [3];
-		V = [4];
+		Head = [1];
+		Next = [2];
+		Pred = [3];
+		Weight = [4];
+		EC = [5];
+		Dist = [6];
+		V = [7];
 
-		@ = ([3] * [4] * 0 * [1] * [2] * ([3] * [4]).arrayGet).
-			VertexMinLoop;
+		@ = ([6] * [3] * [4] * [2] *
+			([1] * [7]).arrayGet * ([6] * [7]).arrayGet).VertexMinLoop;
 	}
 
-	// (Dist * V * U * W * N * Best) -> Best
-	// минимум по всем входящим дугам {V,U}: Dist[U] + W[V,U]
+	// (Dist*Pred*Weight*Next*Edge*Best) -> Best
 	Fun VertexMinLoop
 	{
 		Dist = [1];
-		V = [2];
-		U = [3];
-		W = [4];
-		N = [5];
+		Pred = [2];
+		Weight = [3];
+		Next = [4];
+		Edge = [5];
 		Best = [6];
 
-		// ребро U -> V, т.е. W[U][V] (строка - откуда, столбец - куда),
-		// как и в Дейкстре; для симметричной матрицы это не важно
-		Wuv = ([4] * (([3] * [5]).mul * [2]).add).arrayGet;
-		Du = ([1] * [3]).arrayGet;
+		U = ([2] * [5]).arrayGet;
+		Du = ([1] * U).arrayGet;
+		Wuv = ([3] * [5]).arrayGet;
 		Cand = (Du * Wuv).add;
+		Following = ([4] * [5]).arrayGet;
 
-		@ = ([3] * [5]).equal -> [6],
-			(Wuv * 0).equal -> ([1] * [2] * ([3] * 1).add * [4] * [5] * [6]).
-				VertexMinLoop,
-			(Du * 1000000000).gequal -> ([1] * [2] * ([3] * 1).add * [4] * [5] * [6]).
-				VertexMinLoop,
-			(Cand * [6]).less -> ([1] * [2] * ([3] * 1).add * [4] * [5] * Cand).
-				VertexMinLoop,
-			([1] * [2] * ([3] * 1).add * [4] * [5] * [6]).VertexMinLoop;
+		@ = ([5] * -1).equal -> [6],
+			(Du * 1000000000).gequal ->
+				([1] * [2] * [3] * [4] * Following * [6]).VertexMinLoop,
+			(Cand * [6]).less ->
+				([1] * [2] * [3] * [4] * Following * Cand).VertexMinLoop,
+			([1] * [2] * [3] * [4] * Following * [6]).VertexMinLoop;
 	}
 }
 
