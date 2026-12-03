@@ -61,13 +61,16 @@ Scheme BellmanFordPath
 			Start * [10]).StopAfter;
 	}
 
-	// (Dist * Start) -> печать
+	// (Dist * Pass * Start) -> печать
 	Fun StopAfter
 	{
 		Dist = [1];
-		Elapsed = (getCurrentTime.toInt * [2]).sub;
+		Pass = [2];
+		StartedAt = [3];
+		Elapsed = (getCurrentTime.toInt * [3]).sub;
 
-		@ = (Dist.printLine * "Algorithm time: ".rawPrint * Elapsed.printLine);
+		@ = (Dist.printLine * "Passes: ".rawPrint * Pass.printLine *
+			"Algorithm time: ".rawPrint * Elapsed.printLine);
 	}
 
 	// (N*S*T*P*Head*Next*Pred*Weight*EC) -> расстояние
@@ -211,7 +214,7 @@ Scheme BellmanFordPath
 			(Weight * Pos * Val).arraySet * Pos);
 	}
 
-	// (N*S*T*P*Head*Next*Pred*Weight*EC*Dist*Pass) -> расстояние
+	// (N*S*T*P*Head*Next*Pred*Weight*EC*Dist*Pass) -> (Dist * Pass)
 	// Один вызов BFPass - один проход релаксации; проходы повторяются,
 	// пока расстояния меняются (не более N-1 раза).
 	Fun BFLoop
@@ -232,8 +235,10 @@ Scheme BellmanFordPath
 
 		@ = ([1] * [2] * [3] * [4] * [5] * [6] * [7] * [8] * [9] *
 			 [10] * [11] * R).(
-			([11] * ([1] * 1).sub).gequal -> ([10] * [3]).arrayGet,
-			([13] * 0).equal -> ([10] * [3]).arrayGet,
+			([11] * ([1] * 1).sub).gequal ->
+				(([10] * [3]).arrayGet * ([11] * 1).add),
+			([13] * 0).equal ->
+				(([10] * [3]).arrayGet * ([11] * 1).add),
 			([1] * [2] * [3] * [4] * [5] * [6] * [7] * [8] * [9] *
 				[12] * ([11] * 1).add).BFLoop);
 	}
@@ -257,7 +262,9 @@ Scheme BellmanFordPath
 		RP = ([9] * LP).sub;
 		Seq = ([1] * [2] * [3] * [4] * [5] * [6] * [7] * [8]).BFSeq;
 
-		@ = (Len * 1).lequal -> Seq,
+		// Не дробить отрезок меньше 256 вершин: на малых N это убирает
+		// лишние задачи, на больших число блоков ограничивает P.
+		@ = (Len * 256).lequal -> Seq,
 			([9] * 1).lequal -> Seq,
 			(([1] * [2] * [3] * [4] * [5] * [6] * [7] * Mid * LP).BFPass *
 			 ([1] * [2] * [3] * [4] * [5] * [6] * Mid * [8] * RP).BFPass).
