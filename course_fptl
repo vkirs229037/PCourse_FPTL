@@ -9,10 +9,21 @@
 # Программа получает кортеж (файл * N * P * s * t), сама читает файл
 # (readFile) и заменяет запятые пробелами. Число вершин N вычисляется
 # здесь по количеству чисел в файле: их должно быть N^2.
+#
+# Число блоков (и потоков интерпретатора) адаптивное: не больше N/minper,
+# где minper - минимум вершин на блок. Порог задаётся переменными
+# FPTL_MINPER_DIJKSTRA (по умолчанию 256) и FPTL_MINPER_BF (128);
+# при FPTL_DEBUG=1 в stderr печатаются N, запрошенные потоки и блоки.
 
 case "$1" in
-	dijkstra) algo=Dijkstra ;;
-	bellman_ford) algo=BellmanFord ;;
+	dijkstra)
+		algo=Dijkstra
+		minper=${FPTL_MINPER_DIJKSTRA:-256}
+		;;
+	bellman_ford)
+		algo=BellmanFord
+		minper=${FPTL_MINPER_BF:-128}
+		;;
 	*)
 		echo "Неизвестный алгоритм: $1" >&2
 		exit 2
@@ -33,6 +44,22 @@ N=$(tr ',\r\n\t' '    ' < "$2" | awk '
 	echo "Файл $2 не является матрицей смежности" >&2
 	exit 2
 }
+
+# Адаптивное число блоков и потоков: на один блок должно приходиться не
+# меньше minper вершин. Иначе работы на блок слишком мало, и накладные
+# расходы FPTL на порождение задач и сборку результатов больше выигрыша —
+# тогда время растёт с числом потоков вместо того, чтобы падать.
+# Порог minper можно подобрать под конкретную машину и интерпретатор.
+blocks=$((N / minper))
+if [ "$blocks" -lt 1 ]; then
+	blocks=1
+fi
+if [ "$blocks" -gt "$3" ]; then
+	blocks=$3
+fi
+if [ -n "$FPTL_DEBUG" ]; then
+	echo "N=$N threads=$3 blocks=$blocks" >&2
+fi
 
 # В песочнице wine не может писать кэш шрифтов в ~/.cache, и тогда
 # fontconfig при каждом запуске заново сканирует все шрифты (~8 с на
@@ -56,8 +83,8 @@ wineserver -p 300 >/dev/null 2>&1 || true
 # capture_output=True не получает EOF.
 OUT=$(mktemp "$HOME/.wine/fptl-out.XXXXXX" 2>/dev/null) ||
 	OUT="$HOME/.wine/fptl-out.$$"
-wine /opt/fptl/fptl.exe -s "$DIR/$algo.fptl" -t -n "$3" \
-	--input-tuple "(\"$2\" * $N * $3 * $4 * $5)" >"$OUT" 2>/dev/null
+wine /opt/fptl/fptl.exe -s "$DIR/$algo.fptl" -t -n "$blocks" \
+	--input-tuple "(\"$2\" * $N * $blocks * $4 * $5)" >"$OUT" 2>/dev/null
 status=$?
 cat "$OUT"
 rm -f "$OUT"
