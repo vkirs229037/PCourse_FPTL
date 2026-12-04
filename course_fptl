@@ -1,5 +1,8 @@
 #!/bin/sh
 
+# Linux-версия обёртки. В Windows используются course_fptl.py,
+# course_fptl.cmd или course_fptl.ps1.
+#
 # $1 - алгоритм: dijkstra | bellman_ford
 # $2 - имя входного файла с матрицей смежности (относительно текущего каталога)
 # $3 - число потоков
