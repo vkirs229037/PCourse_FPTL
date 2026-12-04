@@ -63,14 +63,19 @@ def find_interpreter() -> list[str]:
 
 
 def graph_size(path: Path) -> int:
-    """Число вершин: из имени файла (5000.txt, 5000b.txt) или подсчётом чисел."""
-    stem = path.stem
-    if stem.endswith("b"):
-        stem = stem[:-1]
-    if stem.isdigit():
-        n = int(stem)
-        if n > 1:
-            return n
+    """Число вершин N.
+
+    Сначала проверяем обычный формат: N чисел в первой строке и ровно N
+    строк. Это быстро даже для N = 5000. Если файл записан иначе
+    (например, всё в одну строку), считаем все числа.
+    """
+    with path.open("r", encoding="ascii", errors="ignore") as f:
+        first = f.readline()
+        k = len(first.split())
+        if k >= 2:
+            lines = 1 + sum(1 for _ in f)
+            if lines == k:
+                return k
 
     data = path.read_bytes()
     count = sum(1 for _ in re.finditer(rb"\S+", data))
